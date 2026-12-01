@@ -78,11 +78,7 @@ def aggregate_weekly_volume(logged_sets:list[dict]):
     
 
 def main():
-    max_reps = 10
-    reps = [8,12,10,9,15]
-    reps = [(max_reps - r) for r in reps]
-    reps = [max(r,0) for r in reps]
-    logging.info(reps)
+    evaluate_progression(2,10,12,2.5,[('warmpup',80,12),('working',80,12)])
 
     logging.info("main")
 
