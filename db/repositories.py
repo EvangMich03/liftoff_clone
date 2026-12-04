@@ -88,52 +88,42 @@ def get_latest_bodyweight(conn) -> float| None:
 
 def create_work_session(conn, temp_id: int, session_date: datetime, meso_name: str, curr_bw: float) -> int:
     with conn.cursor() as curr:
-        curr.execute("""INSERT INTO WORK_SESSION (temp_id,session_date,meso_name,curr_bw)
-        SELECT 			wt.temp_id,v.SESSION_DATE ,m.MESO_NAME,v.curr_bw 
-        FROM (VALUES 	(%s,TIMESTAMP %s,%s,%s)
-        )           AS v(temp_id,session_date,meso_name,curr_bw)
-        JOIN WORKOUT_TEMPLATES WT ON wt.TEMP_ID = v.TEMP_ID 
-        JOIN mesocycles m ON m.meso_name = v.MESO_NAME
-        WHERE v.temp_id = %s and v.meso_name = %s
-        ON CONFLICT DO NOTHING
-        returning session_id
-        """,(temp_id,session_date,meso_name,curr_bw,temp_id,meso_name))
-        conn.commit()
-        
-        return curr.fetchone()[0]
+        try:
+            curr.execute("""INSERT INTO WORK_SESSION (temp_id,session_date,meso_name,curr_bw)
+            values(%s,%s,%s,%s) returning session_id;
+            """,(temp_id,session_date,meso_name,curr_bw))
+            conn.commit()
+            
+            return curr.fetchone()[0]
+        except Exception:
+            conn.rollback()
+            raise
 
-    
-def is_psycopg2_exception(_err):
-    err_type, err_obj, traceback = sys.exc_info()
-    print ("\npsycopg2 ERROR:", _err, "on line number:", traceback.tb_lineno)
-    print ("psycopg2 traceback:", traceback, "-- type:", err_type)
-    return err_type.__name__ in dir(errors)
+
         
 
 def log_session_sets(conn, session_id: int, sets: list[dict]) -> int:
     dataset = []
     for x in sets:
-        dataset.append(tuple(x.values())+(session_id,))
-
+        dataset.append((x['exercise_name'],x['set_order'],x['set_type'],x['weight_kg'],x['reps'],x.get('rir'),session_id))
     with conn.cursor() as curr:
-            curr.executemany("""INSERT INTO LOGGED_SETS (session_id,exercise_id,set_order,set_type,weight_kg,reps,rir)
-            SELECT ex.SESSION_id,ex.exercise_id,v.SET_order,v.set_type,v.weight_kg,v.reps,v.rir
-            FROM (VALUES (%s,%s,set_type1 %s,%s,%s,%s)
-            ) AS v(exercise_name,set_order,set_type,weight_kg,reps,rir)
-            JOIN ( SELECT ws.session_id,te.EXERCISE_ID,E.EXERCISE_NAME  FROM WORK_SESSION WS 
-            JOIN WORKOUT_TEMPLATES WT ON wt.TEMP_ID  = ws.SESSION_ID
-            JOIN TEMPLATE_EXERCISES TE  ON te.TEMP_ID  = ws.TEMP_ID
-            JOIN EXERCISES E ON te.EXERCISE_ID = e.EXERCISE_ID 
-            WHERE ws.SESSION_ID  = %s) AS ex ON v.EXERCISE_NAME = ex.EXERCISE_NAME
-            ON CONFLICT (session_id,exercise_id,SET_order) DO UPDATE SET session_id = excluded.SESSION_ID , exercise_id = excluded.exercise_id, set_order = excluded.set_order,weight_kg=excluded.weight_kg; 
-                                """,(dataset))
+            try:
+                curr.executemany("""INSERT INTO LOGGED_SETS (session_id,exercise_id,set_order,set_type,weight_kg,reps,rir)
+                SELECT v.session_id,v.exercise_id,v.SET_order,v.set_type,v.weight_kg,v.reps,v.rir
+                FROM (VALUES ((SELECT exercise_id FROM exercises WHERE exercise_name = %s),%s,set_type1 %s,%s,%s,%s::integer,%s)
+                ) AS v(exercise_id,set_order,set_type,weight_kg,reps,rir,session_id)
+                ON CONFLICT (session_id,exercise_id,SET_order) DO UPDATE SET session_id = excluded.SESSION_ID , exercise_id = excluded.exercise_id, 
+                set_order = excluded.set_order,weight_kg=excluded.weight_kg, reps= excluded.reps, set_type = excluded.set_type,rir=excluded.rir; 
+                                    """,(dataset))
 
-            #row_count = curr.rowcount()
-            
-            conn.commit()
-            return 1
-        
-        
+                row_count = curr.rowcount
+                
+                conn.commit()
+                return row_count
+            except Exception:
+                conn.rollback();
+                raise 
+
 
 
 
@@ -170,17 +160,27 @@ def main():
     },
     {
         "exercise_name": "bicep curl",
-        "set_order": 2,
+        "set_order": 3,
         "set_type": "working",
         "weight_kg": 111,
         "reps": 8,
         "rir": 2,
     },
+        {
+        "exercise_name": "bicep curl",
+        "set_order": 4,
+        "set_type": "working",
+        "weight_kg": 30,
+        "reps": 10,
+        "rir": 2,
+    }
 ]   
 
-    # dataset = []
-    # for x in sets:
-    #     dataset.append(tuple(x.values().append(1)))
+    dataset = []
+    for x in sets:
+            dataset = []
+    for x in sets:
+        dataset.append((x['exercise_name'],x['set_order'],x['set_type'],x['weight_kg'],x['reps'],x['rir'],1))
 
     #logging.info(dataset)
     logging.info(log_session_sets(conn,1,sets))

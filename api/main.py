@@ -1,12 +1,12 @@
-from typing import Any,Annotated
+from typing import Any,Annotated,Literal,Optional
 import logging
 import dotenv
 import psycopg2
-from fastapi import FastAPI,HTTPException,Depends
+from fastapi import FastAPI,HTTPException,Depends,Query
 from db import repositories
 from core import progressions
 from pydantic import BaseModel,Field
-
+import datetime
 
 
 logging.basicConfig(level=logging.INFO)
@@ -27,6 +27,24 @@ class VolumeResponse(BaseModel):
 class StrengthMetricResponse(BaseModel):
     e1rm:float
     relative_strength:float | None
+
+
+
+class SessionsCreate(BaseModel):
+    temp_id:int
+    session_date:datetime.date
+    meso_name:str
+    curr_bw:float = Field(gt=0)
+
+class SetLogItem(BaseModel):
+    exercise_name:str
+    set_order:int= Field(gt=0)
+    set_type: Literal['warmup','working']
+    weight_kg: float = Field(ge=0)
+    reps: Optional[int] = Field(ge=1)
+    rir: Optional[int] = Field(None,ge=0,le=5)
+    
+
 
 
 dotenv.load_dotenv()
@@ -92,4 +110,24 @@ def get_metrics(exercise_id: int, weight_kg: float, reps:int,db: Conn) -> Streng
         return {"e1rm":e1rm,"relative_strength":progressions.calculate_relative_strength(e1rm,latest_bw)}
 
 
+# --- POST Enpoints --- #
 
+@app.post('/sessions',status_code=201)
+def post_sessions(db:Conn, payload:SessionsCreate):
+    try:
+        logging.info(payload.temp_id)
+        result = repositories.create_work_session(db,payload.temp_id,payload.session_date,payload.meso_name,payload.curr_bw)
+        logging.info(result)
+        return {'session_id' : result}
+    except psycopg2.IntegrityError as exc:
+         raise HTTPException(status_code=409, detail=str(exc))
+
+
+@app.post('/sessions/{session_id}/sets',status_code=201)
+def post_sets(db:Conn, session_id: int, sets: list[SetLogItem]):
+    try:
+        logging.info(sets)
+        repositories.log_session_sets(db,session_id,[s.model_dump() for s in sets])
+        return {'session_id':session_id, 'sets_logged': len(sets)}
+    except psycopg2.IntegrityError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
