@@ -64,7 +64,7 @@ def get_exercise_prescription(conn,temp_id:int, exercise_id: int) -> dict | None
             return None
         else: 
             result = dict(result)
-            result["default_load_increment"] = float(result["default_load_increment"])
+            #result["default_load_increment"] = float(result["default_load_increment"])
             return result
 
 

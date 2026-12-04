@@ -126,8 +126,11 @@ def post_sessions(db:Conn, payload:SessionsCreate):
 @app.post('/sessions/{session_id}/sets',status_code=201)
 def post_sets(db:Conn, session_id: int, sets: list[SetLogItem]):
     try:
-        logging.info(sets)
         repositories.log_session_sets(db,session_id,[s.model_dump() for s in sets])
         return {'session_id':session_id, 'sets_logged': len(sets)}
     except psycopg2.IntegrityError as exc:
         raise HTTPException(status_code=409, detail=str(exc))
+
+
+
+    
