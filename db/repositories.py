@@ -176,14 +176,7 @@ def main():
     }
 ]   
 
-    dataset = []
-    for x in sets:
-            dataset = []
-    for x in sets:
-        dataset.append((x['exercise_name'],x['set_order'],x['set_type'],x['weight_kg'],x['reps'],x['rir'],1))
-
-    #logging.info(dataset)
-    logging.info(log_session_sets(conn,1,sets))
+    logging.info(get_latest_bodyweight(conn))
 
 if __name__ == '__main__':
     main()

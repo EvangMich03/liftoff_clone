@@ -78,9 +78,7 @@ def aggregate_weekly_volume(logged_sets:list[dict]):
     
 
 def main():
-    evaluate_progression(2,10,12,2.5,[('warmpup',80,12),('working',80,12)])
-
-    logging.info("main")
+    logging.info(calculate_e1rm(100,8))
 
 if __name__ == '__main__':
     main()

@@ -7,7 +7,7 @@ from db import repositories
 from core import progressions
 from pydantic import BaseModel,Field
 import datetime
-
+import requests
 
 logging.basicConfig(level=logging.INFO)
 
@@ -133,4 +133,8 @@ def post_sets(db:Conn, session_id: int, sets: list[SetLogItem]):
 
 
 
-    
+# def main():
+#     logging.info(requests.post('/sessions', data={"temp_id": "1","session_date": "2026-12-05","meso_name": "shoulder focus", "curr_bw": "70"}))
+
+
+# main()
