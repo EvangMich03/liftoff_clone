@@ -98,22 +98,13 @@ def test_strength_metrics(mock_calculate_e1rm,mock_get_latest_bw,):
         "relative_strength": None
     }
 
-@patch('db.repositories.get_latest_bodyweight')
-@patch('core.progressions.calculate_e1rm')
-def test_strength_metrics_faulty(mock_get_latest_bw,mock_calculate_e1rm):
-    # mock_calculate_e1rm.side_effect = ValueError()
-    # mock_get_latest_bw.return_value = 75
-
-    # response = client.get('/exercises/2/strength-metrics?weight_kg=100&reps=0')
-    # assert response.status_code == 422
-    with pytest.raises(ValueError):
-        mock_calculate_e1rm.side_effect = ValueError()
+def test_strength_metrics_faulty():
         response = client.get('/exercises/2/strength-metrics?weight_kg=100&reps=0')
         assert response.status_code == 422
-    with pytest.raises(ValueError):
-        mock_calculate_e1rm.side_effect = ValueError()
+
         response = client.get('/exercises/2/strength-metrics?weight_kg=-100&reps=10')
         assert response.status_code == 422
+
 
 
 
@@ -129,12 +120,53 @@ def test_post_sessions(mock_create_work_sessions):
 
 @patch('db.repositories.create_work_session')
 def test_post_sessions_invalid(mock_create_work_sessions):
-    with pytest.raises(Exception):
-        mock_create_work_sessions.side_effect = HTTPException(status_code=409)
+    
+        mock_create_work_sessions.side_effect = psycopg2.IntegrityError("fk_violation")
         response = client.post('/sessions', json={"temp_id": 1,"session_date": "2026-12-05","meso_name": "chest_focus", "curr_bw": 70}
         )
-        assert response.status_code == 422
+        assert response.status_code == 409
+@patch('db.repositories.log_session_sets')
+def test_session_sets(mock_session_sets):
+    mock_session_sets.return_value = 1
+    response = client.post('/sessions/2/sets', json = [
+  {
+    "exercise_name": "bench press",
+    "set_order": 1,
+    "set_type": "warmup",
+    "weight_kg": 50,
+    "reps": 10,
+    "rir": 5
+  }
+])
+    assert response.status_code == 201 
 
+@patch('db.repositories.log_session_sets')
+def test_session_sets_faulty(mock_session_sets):
+    response = client.post('/sessions/2/sets', json = [
+  {
+    "exercise_name": "bench press",
+    "set_order": 1,
+    "set_type": "warmup",
+    "weight_kg": 50,
+    "reps": 0,
+    "rir": 5
+  }
+])
+
+    assert response.status_code == 422
+
+    mock_session_sets.side_effect = psycopg2.IntegrityError('fk violation')
+    response = client.post('/sessions/2/sets', json = [
+  {
+    "exercise_name": "bench press",
+    "set_order": 1,
+    "set_type": "warmup",
+    "weight_kg": 50,
+    "reps": 10,
+    "rir": 5
+  }
+])
+    assert response.status_code == 409
 
 # def main():
 
