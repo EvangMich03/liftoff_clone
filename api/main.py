@@ -2,11 +2,17 @@ from typing import Any,Annotated,Literal,Optional
 import logging
 import dotenv
 import psycopg2
-from fastapi import FastAPI,HTTPException,Depends,Query
+from fastapi import FastAPI,HTTPException,Depends,Query,responses,status
+from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
+from jwt.exceptions import InvalidTokenError
+
 from db import repositories
 from core import progressions
+from core import security
 from pydantic import BaseModel,Field
+
 import datetime
+
 import requests
 
 logging.basicConfig(level=logging.INFO)
@@ -44,12 +50,15 @@ class SetLogItem(BaseModel):
     reps: Optional[int] = Field(ge=1)
     rir: Optional[int] = Field(None,ge=0,le=5)
     
-
+class registerItem(BaseModel):
+    email:str
+    password: str = Field(min_length=6,max_length=20)
 
 
 dotenv.load_dotenv()
 config = dotenv.dotenv_values()
 
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token")
 
 
 app = FastAPI()
@@ -67,8 +76,28 @@ def get_db():
     finally:
         db.close()    
 
+
+
 Conn = Annotated[psycopg2.extensions.connection, Depends(get_db)]
 
+
+def get_current_user(db:Conn,token: Annotated[str, Depends(oauth2_scheme)]):
+        credentials_exception = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Could not validate credentials",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+        try:
+            user_id = security.decode_access_token(token)
+            if user_id is None:
+                raise credentials_exception
+                
+        except InvalidTokenError:
+            raise credentials_exception
+        user = repositories.get_user_by_id(db, user_id)
+        if user is None:
+            raise credentials_exception
+        return user
 @app.get("/health")
 def get_health():
     return {"status" : "ok"}
@@ -132,6 +161,30 @@ def post_sets(db:Conn, session_id: int, sets: list[SetLogItem]):
         raise HTTPException(status_code=409, detail=str(exc))
 
 
+@app.post('/auth/register',status_code=201)
+def register_acc(db:Conn, payload:registerItem):
+    try:
+        repositories.create_user(db,payload.email, security.hash_password(payload.password))
+        return responses.JSONResponse(status_code=201,content="Created")
+    except psycopg2.IntegrityError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+
+@app.post('/auth/login',status_code=200)
+def login_ac(db:Conn, payload:registerItem):
+    try:
+        logged_in = security.verify_password(payload.password, repositories.get_user_by_email(db, payload.email)['pass_hash'])
+        logging.info(logged_in)
+
+        if logged_in:
+            access_token = security.create_access_token(repositories.get_user_by_email(db,payload.email)['user_id'])
+            return {'access_token': access_token, 'token_type': "bearer"}
+        else:
+                    raise  HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Could not validate credentials",
+        headers={"WWW-Authenticate": "Bearer"},)
+    except Exception as exc:
+        raise
 
 # def main():
 #     logging.info(requests.post('/sessions', data={"temp_id": "1","session_date": "2026-12-05","meso_name": "shoulder focus", "curr_bw": "70"}))
