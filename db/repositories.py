@@ -82,6 +82,38 @@ def get_latest_bodyweight(conn) -> float| None:
             return None
         
 
+def get_user_by_email(conn, email:str) -> dict | None:
+    with conn.cursor(cursor_factory=psycopg2.extras.DictCursor) as curr:
+        curr.execute("""SELECT * FROM USERS WHERE email = %s""", (email,))
+        result = curr.fetchone()
+
+        if result is not None:
+            return dict(result)
+        else:
+            return None
+
+        
+def get_user_by_id(conn, user_id:int) -> dict | None:
+    with conn.cursor(cursor_factory=psycopg2.extras.DictCursor) as curr:
+        curr.execute("""SELECT * FROM USERS WHERE user_id = %s""", (user_id,))
+        result = curr.fetchone()
+        if result is not None:
+            
+            return dict(result)   
+        else:
+            return None
+
+
+def get_user_profile(conn, user_id:int)->dict | None:
+    with conn.cursor(cursor_factory = psycopg2.extras.DictCursor) as curr:
+        curr.execute("""SELECT user_id,bw_kg::float,height_cm,gender,age,experience_level,
+                training_goal,weekly_freq,preferred_modality,preferred_volume,group_focus::text[],injuries FROM user_profiles where user_id = %s""", (user_id,))
+        result = curr.fetchone()
+        if result is not None:
+            return dict(result)
+        else:
+            return None
+    
 
 # --- INSERT QUERIES --- #
 
@@ -98,6 +130,17 @@ def create_work_session(conn, temp_id: int, session_date: datetime, meso_name: s
         except Exception:
             conn.rollback()
             raise
+
+def create_user(conn, email: str, pass_hash: str)-> int:
+    with conn.cursor() as curr:
+        try:
+            curr.execute("""INSERT INTO users (email,pass_hash,creation) VALUES (%s,%s, NOW()) returning user_id""",(email,pass_hash))
+            conn.commit()
+            return curr.fetchone()[0]
+        
+        except Exception:
+            conn.rollback()
+            raise 
 
 
         
@@ -125,9 +168,34 @@ def log_session_sets(conn, session_id: int, sets: list[dict]) -> int:
                 raise 
 
 
-
-
-
+def upsert_user_profile(conn, user_id:int, profile:dict) -> dict:
+    with conn.cursor() as curr:
+        try:
+            curr.execute("""
+                INSERT INTO user_profiles (user_id,bw_kg,height_cm,gender,age,experience_level,
+                training_goal,weekly_freq,preferred_modality,preferred_volume,group_focus,injuries)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::muscle_group[],%s)
+                ON CONFLICT (user_id) DO UPDATE SET
+                    bw_kg = EXCLUDED.bw_kg,
+                    height_cm = EXCLUDED.height_cm,
+                    gender = EXCLUDED.gender,
+                    age = EXCLUDED.age,
+                    experience_level = EXCLUDED.experience_level,
+                    training_goal = EXCLUDED.training_goal,
+                    weekly_freq = EXCLUDED.weekly_freq,
+                    preferred_modality = EXCLUDED.preferred_modality,
+                    preferred_volume = EXCLUDED.preferred_volume,
+                    group_focus = EXCLUDED.group_focus,
+                    injuries = EXCLUDED.injuries;""",
+                                        (user_id,profile['bw_kg'], profile['height_cm'], profile['gender'], 
+                                        profile['age'], profile.get('experience_level'), profile.get('training_goal'),
+                                        profile.get('weekly_freq'), profile.get('preferred_modality'), profile.get('preferred_volume'), 
+                                        profile.get('group_focus'), profile.get('injuries')))
+            conn.commit()
+            return profile
+        except Exception:
+            conn.rollback()
+            raise
 def main():
     dotenv.load_dotenv()
     config = dotenv.dotenv_values()
@@ -175,8 +243,22 @@ def main():
         "rir": 2,
     }
 ]   
-
-    logging.info(get_latest_bodyweight(conn))
-
+    profile = {
+        'bw_kg': 75,
+        'height_cm': 180,
+        'gender': 'male',
+        'age': 18,
+        'experience_level': None,
+        'training_goal': None,
+        'weekly_freq': None,
+        'preferred_modality': None,
+        'preferred_volume': 'low volume',
+        'group_focus': ['chest','arms'],
+        'injuries': None,
+    }
+    #logging.info(tuple(profile['group_focus']))
+    #logging.info(get_user_by_id(conn,3))
+    #logging.info(upsert_user_profile(conn,3, profile))
+    logging.info(get_user_profile(conn,3))
 if __name__ == '__main__':
     main()
