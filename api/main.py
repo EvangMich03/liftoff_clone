@@ -9,7 +9,7 @@ from jwt.exceptions import InvalidTokenError
 from db import repositories
 from core import progressions
 from core import security
-from pydantic import BaseModel,Field
+from pydantic import BaseModel,Field,AliasChoices
 
 import datetime
 
@@ -54,16 +54,41 @@ class registerItem(BaseModel):
     email:str
     password: str = Field(min_length=6,max_length=20)
 
+class User(BaseModel):
+    user_id:int
+    email: str
+    hash_pass:str
+    creation:datetime.date
+
+
+
+class UserProfile(BaseModel):
+    user_id:int
+    bw_kg: float
+    height_cm:int
+    age:int
+    experience_level:Optional[int]
+    training_goal:Optional[str]
+    weekly_freq:Optional[int]
+    injuries:Optional[list]
+    gender:Optional[Literal['male','female']]
+    preferred_modality:Optional[Literal['house','gym','calisthenics','mix','crossfit']]
+    preferred_volume: Optional[Literal['low volume', 'high volume']]
+    group_focus: Optional[Literal['chest','legs','shoulders','back','abs','arms']]
+
+class Token(BaseModel):
+    token:str
+    token_type:str
 
 dotenv.load_dotenv()
 config = dotenv.dotenv_values()
 
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token")
 
 
 app = FastAPI()
 
 def get_db():
+    logging.info("I got into here")
     db =psycopg2.connect(
         dbname = config.get("dbname"),
         user = config.get("username"),
@@ -81,23 +106,8 @@ def get_db():
 Conn = Annotated[psycopg2.extensions.connection, Depends(get_db)]
 
 
-def get_current_user(db:Conn,token: Annotated[str, Depends(oauth2_scheme)]):
-        credentials_exception = HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Could not validate credentials",
-        headers={"WWW-Authenticate": "Bearer"},
-    )
-        try:
-            user_id = security.decode_access_token(token)
-            if user_id is None:
-                raise credentials_exception
-                
-        except InvalidTokenError:
-            raise credentials_exception
-        user = repositories.get_user_by_id(db, user_id)
-        if user is None:
-            raise credentials_exception
-        return user
+
+
 @app.get("/health")
 def get_health():
     return {"status" : "ok"}
@@ -169,15 +179,14 @@ def register_acc(db:Conn, payload:registerItem):
     except psycopg2.IntegrityError as exc:
         raise HTTPException(status_code=409, detail=str(exc))
 
-@app.post('/auth/login',status_code=200)
-def login_ac(db:Conn, payload:registerItem):
+@app.post('/auth/login',status_code=200, response_model=Token)
+def login_acc(db:Conn, payload:registerItem):
     try:
         logged_in = security.verify_password(payload.password, repositories.get_user_by_email(db, payload.email)['pass_hash'])
-        logging.info(logged_in)
 
         if logged_in:
             access_token = security.create_access_token(repositories.get_user_by_email(db,payload.email)['user_id'])
-            return {'access_token': access_token, 'token_type': "bearer"}
+            return {'token': access_token, 'token_type': "bearer"}
         else:
                     raise  HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
@@ -185,6 +194,34 @@ def login_ac(db:Conn, payload:registerItem):
         headers={"WWW-Authenticate": "Bearer"},)
     except Exception as exc:
         raise
+
+
+
+# --- PUT Endpoints --- #
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl='/auth/login')
+
+
+async def get_current_user(db:Conn, token: Annotated[str, Depends(oauth2_scheme)]):
+        try:
+            logging.info(token)
+            user_id = security.decode_access_token(token)
+            logging.info(user_id)
+            if user_id is None:
+                raise
+                
+        except InvalidTokenError:
+            raise 
+        user = repositories.get_user_by_id(db, user_id)
+        if user is None:
+            raise 
+        return user
+
+
+
+@app.get('/users/me/profile')
+def get_user(db:Conn, user:Annotated[User, Depends(get_current_user)]): 
+    logging.info("I got into the get")
+    return repositories.get_user_by_id(db,user['user_id'])    
 
 # def main():
 #     logging.info(requests.post('/sessions', data={"temp_id": "1","session_date": "2026-12-05","meso_name": "shoulder focus", "curr_bw": "70"}))
