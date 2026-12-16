@@ -113,7 +113,17 @@ def get_user_profile(conn, user_id:int)->dict | None:
             return dict(result)
         else:
             return None
-    
+
+def get_active_mesocycle(conn, user_id:int) -> dict | None:
+    with conn.cursor(cursor_factory = psycopg2.extras.DictCursor) as curr:
+        try:
+            curr.execute("""SELECT meso_id,meso_name,starting_date,current_status from mesocycles 
+            where user_id = %s and current_status = 'active' """, (user_id,))
+            conn.commit()
+            return curr.fetchall()
+        except Exception:
+            raise    
+
 
 # --- INSERT QUERIES --- #
 
@@ -143,8 +153,35 @@ def create_user(conn, email: str, pass_hash: str)-> int:
             raise 
 
 
-        
+def create_mesocyle(conn, user_id: int, meso_name: str, 
+                    starting_date: datetime.datetime, current_status: str = 'active') -> int:
+    with conn.cursor() as curr:
+        try:
+            curr.execute("""INSERT INTO mesocycles (meso_name,user_id,starting_date,current_status)
+            VALUES (%s,%s,TIMESTAMP %s,%s) RETURNING meso_id;""",(meso_name,user_id,starting_date,current_status))
 
+            conn.commit()
+            return curr.fetchone()[0]
+        except psycopg2.IntegrityError as exc:
+            conn.rollback()
+            raise
+
+def update_mesocycle_status(conn, user_id: int, meso_id: int, new_status: str) -> bool:        
+        with conn.cursor() as curr:
+            try:
+                curr.execute("""UPDATE mesocycles SET CURRENT_STATUS = %s where user_id = %s and meso_id = %s;""",(new_status,user_id,meso_id))
+                conn.commit()
+                row_count1 = curr.rowcount
+                curr.execute("""UPDATE mesocycles SET ending_date = NOW() where user_id = %s and meso_id = %s and current_status = 'completed'""",(user_id,meso_id))
+                conn.commit()
+                row_count2 = curr.rowcount
+
+                if row_count1 is not None or row_count2 is not None:
+                    return True
+                else:
+                    return False 
+            except Exception:
+                raise    
 def log_session_sets(conn, session_id: int, sets: list[dict]) -> int:
     dataset = []
     for x in sets:
@@ -259,6 +296,7 @@ def main():
     #logging.info(tuple(profile['group_focus']))
     #logging.info(get_user_by_id(conn,3))
     #logging.info(upsert_user_profile(conn,3, profile))
-    logging.info(get_user_profile(conn,3))
+    logging.info(update_mesocycle_status(conn,3,3,'completed'))
+
 if __name__ == '__main__':
     main()

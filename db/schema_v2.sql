@@ -60,8 +60,8 @@ where owner_flag = 'global';
 
 
 CREATE TABLE IF NOT EXISTS mesocycles (
-    meso_name varchar(50) NOT null,
     meso_id serial PRIMARY KEY ,
+    meso_name varchar(50) NOT null,
     starting_date TIMESTAMP not null,
     ending_date TIMESTAMP,
     current_status status1 not NULL,
